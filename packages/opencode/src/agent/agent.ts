@@ -10,6 +10,7 @@ import { ProviderTransform } from "@/provider/transform"
 import PROMPT_GENERATE from "./generate.txt"
 import PROMPT_COMPACTION from "./prompt/compaction.txt"
 import PROMPT_EXPLORE from "./prompt/explore.txt"
+import PROMPT_ORCHESTRATE from "./prompt/orchestrate.txt"
 import PROMPT_SUMMARY from "./prompt/summary.txt"
 import PROMPT_TITLE from "./prompt/title.txt"
 import { Permission } from "@/permission"
@@ -185,6 +186,25 @@ export const layer = Layer.effect(
             prompt: PROMPT_EXPLORE,
             options: {},
             mode: "subagent",
+            native: true,
+          },
+          orchestrate: {
+            name: "orchestrate",
+            description:
+              "Strategic orchestration agent that decomposes complex tasks and delegates to specialized subagents. Use this as your primary agent when the work spans multiple files or requires parallel execution. It never edits files directly — all implementation is delegated.",
+            prompt: PROMPT_ORCHESTRATE,
+            permission: Permission.merge(
+              defaults,
+              Permission.fromConfig({
+                edit: "deny",
+                bash: "deny",
+                question: "allow",
+                plan_enter: "allow",
+              }),
+              user,
+            ),
+            options: {},
+            mode: "primary",
             native: true,
           },
           compaction: {
