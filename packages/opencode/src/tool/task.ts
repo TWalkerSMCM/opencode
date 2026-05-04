@@ -12,6 +12,7 @@ export interface TaskPromptOps {
   cancel(sessionID: SessionID): void
   resolvePromptParts(template: string): Effect.Effect<SessionPrompt.PromptInput["parts"]>
   prompt(input: SessionPrompt.PromptInput): Effect.Effect<MessageV2.WithParts>
+  promptBackground(input: SessionPrompt.PromptInput): void
 }
 
 const id = "task"
@@ -23,6 +24,10 @@ export const Parameters = Schema.Struct({
   task_id: Schema.optional(Schema.String).annotate({
     description:
       "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)",
+  }),
+  run_in_background: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "When true, the agent is dispatched immediately and the main thread continues without waiting for it to complete. Use this to run multiple agents concurrently. The task_id in the output can be used to cancel or resume the agent later.",
   }),
   command: Schema.optional(Schema.String).annotate({ description: "The command that triggered this task" }),
 })
@@ -121,6 +126,39 @@ export const TaskTool = Tool.define(
 
       const messageID = MessageID.ascending()
 
+      const promptInput = {
+        messageID,
+        sessionID: nextSession.id,
+        model: {
+          modelID: model.modelID,
+          providerID: model.providerID,
+        },
+        agent: next.name,
+        tools: {
+          ...(canTodo ? {} : { todowrite: false }),
+          ...(canTask ? {} : { task: false }),
+          ...Object.fromEntries((cfg.experimental?.primary_tools ?? []).map((item) => [item, false])),
+        },
+      }
+
+      if (params.run_in_background) {
+        const parts = yield* ops.resolvePromptParts(params.prompt)
+        ops.promptBackground({ ...promptInput, parts })
+        return {
+          title: params.description,
+          metadata: {
+            sessionId: nextSession.id,
+            model,
+          },
+          output: [
+            `task_id: ${nextSession.id} (use this to cancel or resume the agent)`,
+            "",
+            `Agent "${params.description}" is running in the background.`,
+            `You can dispatch more agents or continue working. Cancel via the task_id if needed.`,
+          ].join("\n"),
+        }
+      }
+
       function cancel() {
         ops.cancel(nextSession.id)
       }
@@ -132,21 +170,7 @@ export const TaskTool = Tool.define(
         () =>
           Effect.gen(function* () {
             const parts = yield* ops.resolvePromptParts(params.prompt)
-            const result = yield* ops.prompt({
-              messageID,
-              sessionID: nextSession.id,
-              model: {
-                modelID: model.modelID,
-                providerID: model.providerID,
-              },
-              agent: next.name,
-              tools: {
-                ...(canTodo ? {} : { todowrite: false }),
-                ...(canTask ? {} : { task: false }),
-                ...Object.fromEntries((cfg.experimental?.primary_tools ?? []).map((item) => [item, false])),
-              },
-              parts,
-            })
+            const result = yield* ops.prompt({ ...promptInput, parts })
 
             return {
               title: params.description,
